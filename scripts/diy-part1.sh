@@ -27,27 +27,46 @@ mosdns|https://github.com/sbwml/luci-app-mosdns|v5|mosdns
 geo2txt|https://github.com/sbwml/luci-app-mosdns|v5|geo2txt
 "
 
+# 必需包：拉取失败必须让构建报错，禁止静默退化到 feeds 旧版
+# （feeds 的 mosdns 5.3.3 自带 /etc/init.d/mosdns，与 sbwml luci-app-mosdns 冲突）
+REQUIRED_PLUGINS=" luci-app-mosdns mosdns geo2txt "
+
 clone() {
-  local url="$1" dir="$2" br="$3"
-  if [ -n "$br" ]; then
-    git clone --depth 1 -b "$br" "$url" "$dir" >/dev/null 2>&1
-  else
-    git clone --depth 1 "$url" "$dir" >/dev/null 2>&1
+  local url="$1" dir="$2" br="$3" i
+  for i in 1 2 3; do
+    rm -rf "$dir"
+    if [ -n "$br" ]; then
+      git clone --depth 1 -b "$br" "$url" "$dir" >/dev/null 2>&1 && return 0
+    else
+      git clone --depth 1 "$url" "$dir" >/dev/null 2>&1 && return 0
+    fi
+    sleep 3
+  done
+  return 1
+}
+
+require_or_warn() {
+  local name="$1" msg="$2"
+  if echo " $REQUIRED_PLUGINS " | grep -q " $name "; then
+    echo "::error::$name $msg（必需包，禁止退化到 feeds 旧版）"
+    exit 1
   fi
+  echo "::warning::$name $msg，跳过"
 }
 
 add_plugin() {
   local name="$1" url="$2" br="$3" sub="$4"
 
-  if find package -maxdepth 5 -type d -name "$name" 2>/dev/null | grep -q .; then
-    echo "跳过 $name：源码树已存在同名包"
+  # 只查 package/custom，不再因 feeds 中的同名链接/目录而误跳过
+  if [ -f "$PKG_DIR/$name/Makefile" ]; then
+    echo "跳过 $name：$PKG_DIR/$name 已存在"
     return 0
   fi
 
   local tmp src=""
   tmp="$(mktemp -d)/src"
   if ! clone "$url" "$tmp" "$br"; then
-    echo "::warning::$name 拉取失败，跳过"
+    require_or_warn "$name" "拉取失败"
     return 0
   fi
 
@@ -60,10 +79,12 @@ add_plugin() {
   fi
 
   if [ -z "$src" ]; then
-    echo "::warning::$name 未找到 Makefile，跳过"
+    require_or_warn "$name" "未找到 Makefile"
     return 0
   fi
 
+  # 移除 feeds 中的同名安装链接（软链/目录都生效；不动 feeds 源目录，避免影响其他包依赖）
+  rm -rf package/feeds/*/"$name" 2>/dev/null || true
   rm -rf "$PKG_DIR/$name"
   cp -r "$src" "$PKG_DIR/$name"
   echo "✅ $name -> $PKG_DIR/$name"
@@ -76,11 +97,24 @@ done <<EOF
 $PLUGINS
 EOF
 
-# ---- mosdns：移除 feeds 中的旧版软链，避免与 package/custom/mosdns 重名 ----
-if [ -f "$PKG_DIR/mosdns/Makefile" ] && [ -L package/feeds/packages/mosdns ]; then
-  rm -f package/feeds/packages/mosdns
-  echo "✅ 已移除 package/feeds/packages/mosdns（改用 sbwml v5 版）"
+# ---- mosdns v5 一致性校验 ----
+# sbwml/luci-app-mosdns(v5) 的分工：
+#   mosdns(5.3.4-r15)          只提供 /usr/bin/mosdns，不含 init 脚本
+#   luci-app-mosdns(1.7.15-r1) 提供 /etc/init.d/mosdns + 配置 + 规则
+# 若退化到 feeds 的 mosdns 5.3.3-r1（自带 init 脚本），opkg 安装会报：
+#   ERROR: luci-app-mosdns: trying to overwrite etc/init.d/mosdns owned by mosdns
+MOSDNS_VER=$(grep -m1 '^PKG_VERSION:=' "$PKG_DIR/mosdns/Makefile" 2>/dev/null || true)
+echo "mosdns 源码版本: ${MOSDNS_VER:-缺失}"
+if ! echo "${MOSDNS_VER:-}" | grep -qE '^PKG_VERSION:=5\.3\.'; then
+  echo "::error::package/custom/mosdns 不是 sbwml v5（实际 ${MOSDNS_VER:-缺失}）"
+  exit 1
 fi
+for link in package/feeds/*/mosdns package/feeds/*/luci-app-mosdns package/feeds/*/geo2txt; do
+  [ -e "$link" ] || [ -L "$link" ] || continue
+  echo "::error::feeds 同名链接未清除: $link"
+  exit 1
+done
+echo "✅ mosdns v5 与 luci-app-mosdns 已对齐，etc/init.d/mosdns 仅由 luci-app-mosdns 提供"
 
 # ---- ddnsto：已改用官方 feeds（linkease/nas-packages + nas-packages-luci）----
 # 见 .github/workflows/build.yml 的 Update & install feeds 步骤。

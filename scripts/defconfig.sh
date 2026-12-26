@@ -96,12 +96,28 @@ grep -q '^CONFIG_PACKAGE_luci-app-openclash=y' .config || \
 grep -q '^CONFIG_PACKAGE_autocore=y' .config || \
   echo "::warning::autocore 未启用（概览页将不显示 CPU 频率/温度）"
 
-# 确认 mosdns 与内存压缩相关配置在 defconfig 展开后依然生效
+# 确认 mosdns 使用 sbwml v5（而非 feeds 自带 5.3.3-r1，其 etc/init.d/mosdns
+# 会与 luci-app-mosdns 冲突导致 opkg 安装失败）
+if [ ! -f package/custom/mosdns/Makefile ] || \
+   ! grep -qE '^PKG_VERSION:=5\.3\.' package/custom/mosdns/Makefile; then
+  echo "::error::mosdns 源码不是 sbwml v5（package/custom/mosdns 缺失或版本不符）"
+  exit 1
+fi
+if [ -L package/feeds/packages/mosdns ] || [ -e package/feeds/packages/mosdns ]; then
+  echo "::error::package/feeds/packages/mosdns 未移除，将与 luci-app-mosdns 争抢 etc/init.d/mosdns"
+  exit 1
+fi
+
+# 确认 mosdns 与内存压缩相关配置在 defconfig 展开后依然生效（缺失即失败）
 for p in mosdns luci-app-mosdns geo2txt kmod-zram zram-swap earlyoom \
          nftables-json ca-bundle; do
-  grep -q "^CONFIG_PACKAGE_${p}=y" .config || \
-    echo "::warning::${p} 未在最终 .config 中启用（依赖不满足或 diy-part1.sh 拉取失败）"
+  grep -q "^CONFIG_PACKAGE_${p}=y" .config || {
+    echo "::error::${p} 未在最终 .config 中启用（依赖不满足或 diy-part1.sh 拉取失败）"
+    exit 1
+  }
 done
-grep -q '^CONFIG_KERNEL_SWAP=y' .config || \
-  echo "::warning::CONFIG_KERNEL_SWAP 未启用，zram-swap 将无法创建交换分区"
-echo "mosdns + 内存压缩 + 守护进程依赖校验完成"
+grep -q '^CONFIG_KERNEL_SWAP=y' .config || {
+  echo "::error::CONFIG_KERNEL_SWAP 未启用，zram-swap 将无法创建交换分区"
+  exit 1
+}
+echo "mosdns v5 + 内存压缩 + 守护进程依赖校验通过"

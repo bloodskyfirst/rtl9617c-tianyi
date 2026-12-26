@@ -17,8 +17,13 @@
 
 - **RTL9617C 专属**：PON/ONU 管理、PE 协处理器看板、智能硬件流控 v2（含 VPN 硬件加速、流量镜像、防火墙）、Wi-Fi 6 WFO、FTTR
 - **代理界面**：`luci-app-passwall` + `luci-app-openclash` 的 **LuCI 界面已内置**
-- **DNS 分流**：`mosdns` + `luci-app-mosdns`（sbwml v5，自定义 YAML 可用），默认不启用，刷机后在 LuCI 配置
-- **内存优化**：`zram-swap`（压缩内存作 swap，默认取物理内存 1/4、上限 256MB、lzo 算法）+ `earlyoom`（OOM 前主动保护网络核心进程）
+- **DNS 分流（本 fork 新增）**：`mosdns` + `luci-app-mosdns` + `geo2txt`（[sbwml/luci-app-mosdns](https://github.com/sbwml/luci-app-mosdns) v5，独立 LuCI 分流界面，覆盖 feeds 自带旧版）；支持自定义 YAML 做可信上游/规则分流，默认不启用，刷机后在 LuCI 配置
+- **内存压缩（本 fork 新增）**：`kmod-zram` + `zram-swap` + `earlyoom`（内核开启 `CONFIG_KERNEL_SWAP`）。首次开机由 `97-zram-mosdns-lowmem` 设 zram 为实际 `MemTotal` 的 1/4（上限 256MB）、`lzo` 算法、swap 优先级 100；并调小 mosdns 缓存与统计（`cache_size=4096`、关闭 dump/stats）降低常驻内存
+- **DNS 注入检测守护进程运行期依赖**：`nftables-json`（`/usr/sbin/nft` 写带 timeout 的动态集合）、`ca-bundle`（可信 DoH 证书）；守护进程本体可从外部以 Go 单文件 procd 服务加入
+
+> **与上游配置仓库的区别**：`luxinxin0378-create/rtl9617c-tianyi` 原版**未启用 zram / earlyoom**，其 `mosdns` 仅作为 `luci-app-ssr-plus` 的附属核心随代理一起编译；本 fork 在此基础上新增了独立的 mosdns v5 分流体系与 zram 内存压缩。
+
+> **关于 zram 的常见误解**：zram 是把一部分物理 RAM 做成压缩 swap，**不会让开机的「可用内存」数字变大**，只在内存吃紧时把冷页压缩换出以缓解峰值压力、避免 OOM。512M 机型实测 `MemTotal≈462 MiB`，zram 自动设为 `115 MiB` 并正常挂载，`Swap used=0` 表示开机无压力、尚未触发换出；用 `/etc/init.d/zram status` 可查看实时压缩比。
 
 > **注意**：为控制体积，PassWall / OpenClash 的**代理核心（xray、sing-box、clash 等）均未编译进固件**。刷机后需在插件里自行下载/上传核心，否则无法科学上网。这样做固件体积能小 20–40 MB。
 
@@ -55,8 +60,9 @@
 ```
 .github/workflows/build.yml   # 主编译流程（matrix 4 机型 + 缓存 + Release）
 scripts/prepare-config.sh      # 拼接 .config，只保留一个机型 profile
-scripts/defconfig.sh           # defconfig 并校验机型唯一
-scripts/diy-part2.sh           # 时区/5G WiFi/版本标记定制
+scripts/defconfig.sh           # defconfig 并校验机型、mosdns v5 与 zram 配置
+scripts/diy-part1.sh           # 拉取 passwall/openclash 界面与 mosdns v5（sbwml）
+scripts/diy-part2.sh           # 时区/5G WiFi/版本标记 + zram 与 mosdns 低内存 uci-defaults
 configs/common.config          # 通用配置
 configs/<profile>.config       # 各机型配置
 configs/ucode/mac80211.uc      # 无线生成器（SSID 按机型固化）

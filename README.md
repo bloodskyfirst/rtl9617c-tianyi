@@ -44,7 +44,20 @@
 - **首次验证阶段**：`DEFAULT_DEVICE: tyfza1-4ge`，只编标准版 4GE，用来验证 mosdns / zram / 守护进程依赖无误。
 - **验证通过后恢复 4 机型并行**：把 `DEFAULT_DEVICE` 改成 `all`（顺带把 `workflow_dispatch.inputs.device.default` 也改成 `all`，让页面默认值一致），提交到 `main` 即可。此后无需再改：每周定时任务会拉取上游 `master` 最新提交并 4 款机型 matrix 同时编译；修改 `configs/`、`scripts/` 推送到 `main` 同样会 4 款全编。
 
-另外：每周一 02:00（UTC+8，即 cron `0 18 * * 0` UTC）自动按 `DEFAULT_DEVICE` 编一次；修改 `configs/`、`scripts/` 或 workflow 也会触发。
+### 构建触发机制（含「跟随上游」的实现方式）
+
+只有以下三种情况会启动构建：
+
+1. **手动触发**：Actions → **Run workflow**，可通过 `device` 临时选择机型或 `all`。
+2. **定时触发**：cron `0 18 * * 0`（UTC，即北京时间**每周一 02:00**），按 `DEFAULT_DEVICE` 编译。所谓「跟随上游更新」是由**本仓库的这个定时任务去 `git clone` 上游 `crysister/rtl9617c-immortalwrt` 的 `master` 最新提交**实现的，并不是上游推送事件触发下游。
+3. **push 触发（带 paths 过滤）**：推送到 `main` 且改动命中以下路径才会触发：
+   ```text
+   configs/**
+   scripts/**
+   .github/workflows/build.yml
+   ```
+
+> **只改 `README.md` 或其他文档不会触发构建，也不影响自动依赖构建**：文档不参与任何编译步骤；`build_dir` 缓存键 `CFG_HASH` 也只哈希 `configs/common.config`、`configs/<profile>.config`、`configs/ucode/mac80211.uc`、`scripts/diy-part1.sh`、`scripts/diy-part2.sh`，不含文档文件，因此不会令缓存失效或改变包依赖。若希望上游一提交就立刻重编，可另行缩短 cron 间隔或加 `repository_dispatch`，但当前设计是每周定时全量跟随。
 
 ## 缓存机制（为什么这样更快）
 

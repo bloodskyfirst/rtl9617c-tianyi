@@ -142,6 +142,38 @@ if grep -qE '^CONFIG_PACKAGE_(wpad-basic|hostapd-basic)=y' .config 2>/dev/null; 
   echo "::warning::检测到精简版 wpad/hostapd-basic，160MHz 可能不支持"
 fi
 
+# 2c. 内存压缩（zram-swap）+ mosdns 低内存默认参数
+# zram：按物理内存 1/4 设置 swap 大小（上限 256MB），避免过度占用 RAM；
+#       算法沿用 taurus 内核自带 lzo（无需额外压缩模块）。
+cat > files/etc/uci-defaults/97-zram-mosdns-lowmem <<'UCEOF'
+#!/bin/sh
+# zram-swap：压缩内存作为 swap，缓解 passwall + mosdns + 检测守护进程的内存峰值
+RAM_KB=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)
+if [ -n "$RAM_KB" ] && [ "$RAM_KB" -gt 0 ]; then
+  ZRAM_MB=$(( RAM_KB / 4096 ))
+  [ "$ZRAM_MB" -lt 64 ] && ZRAM_MB=64
+  [ "$ZRAM_MB" -gt 256 ] && ZRAM_MB=256
+  uci -q set system.@system[0].zram_size_mb="$ZRAM_MB"
+fi
+uci -q set system.@system[0].zram_comp_algo='lzo'
+uci -q commit system
+
+# mosdns：缩小缓存与统计，降低常驻内存（Cache/Stats 可在 LuCI 再调大）
+uci -q get mosdns.config >/dev/null 2>&1 || uci -q set mosdns.config='mosdns'
+uci -q batch <<'UCI'
+set mosdns.config.cache_size='4096'
+set mosdns.config.lazy_cache_ttl='0'
+set mosdns.config.dump_file='0'
+set mosdns.config.stats_collector='0'
+set mosdns.config.stats_capacity='500'
+set mosdns.config.stats_dump_file='0'
+commit mosdns
+UCI
+exit 0
+UCEOF
+chmod +x files/etc/uci-defaults/97-zram-mosdns-lowmem
+echo "✅ uci-defaults zram-swap(1/4 RAM, max 256MB, lzo) + mosdns 低内存参数已写入"
+
 # 3. 固件版本信息：作者 + 构建时间
 [ -z "$FW_BUILD_TIME" ] && FW_BUILD_TIME="$(TZ="${TZ:-Asia/Shanghai}" date '+%Y-%m-%d %H:%M')"
 VER_CODE="$(sed -n 's/^CONFIG_VERSION_CODE="\(.*\)"$/\1/p' .config 2>/dev/null || true)"

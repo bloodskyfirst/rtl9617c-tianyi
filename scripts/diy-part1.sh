@@ -6,6 +6,7 @@
 # 本仓库固定拉取：
 #   luci-app-passwall  —— 只装 LuCI 界面，代理核心由用户自行下载
 #   luci-app-openclash —— 只装 LuCI 界面，clash 核心由用户自行下载
+#   luci-app-mosdns / mosdns / geo2txt —— sbwml v5，覆盖 feeds 自带旧版 mosdns
 #
 # ⚠ 拉进 package/custom 只是让包可被索引；还需要
 #   CONFIG_PACKAGE_<包名>=y 写进 configs/common.config 才会真正编译。
@@ -21,6 +22,9 @@ mkdir -p "$PKG_DIR"
 PLUGINS="
 luci-app-passwall|https://github.com/Openwrt-Passwall/openwrt-passwall|main|luci-app-passwall
 luci-app-openclash|https://github.com/vernesong/OpenClash|master|luci-app-openclash
+luci-app-mosdns|https://github.com/sbwml/luci-app-mosdns|v5|luci-app-mosdns
+mosdns|https://github.com/sbwml/luci-app-mosdns|v5|mosdns
+geo2txt|https://github.com/sbwml/luci-app-mosdns|v5|geo2txt
 "
 
 clone() {
@@ -72,6 +76,12 @@ done <<EOF
 $PLUGINS
 EOF
 
+# ---- mosdns：移除 feeds 中的旧版软链，避免与 package/custom/mosdns 重名 ----
+if [ -f "$PKG_DIR/mosdns/Makefile" ] && [ -L package/feeds/packages/mosdns ]; then
+  rm -f package/feeds/packages/mosdns
+  echo "✅ 已移除 package/feeds/packages/mosdns（改用 sbwml v5 版）"
+fi
+
 # ---- ddnsto：已改用官方 feeds（linkease/nas-packages + nas-packages-luci）----
 # 见 .github/workflows/build.yml 的 Update & install feeds 步骤。
 # 旧 linkease/ddnsto-openwrt 已停止维护（0.3.x 二进制不可用、界面英文且缺少
@@ -107,4 +117,4 @@ else
   echo "::warning::未找到 $RUST_MK，跳过 rust 修复"
 fi
 
-echo "diy-part1.sh 完成（passwall / openclash 界面 + QModem + rust 修复）"
+echo "diy-part1.sh 完成（passwall / openclash 界面 + mosdns v5 + QModem + rust 修复）"

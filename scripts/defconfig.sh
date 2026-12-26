@@ -95,3 +95,13 @@ grep -q '^CONFIG_PACKAGE_luci-app-openclash=y' .config || \
 # 确认 autocore（概览页 CPU 频率/温度）已启用
 grep -q '^CONFIG_PACKAGE_autocore=y' .config || \
   echo "::warning::autocore 未启用（概览页将不显示 CPU 频率/温度）"
+
+# 确认 mosdns 与内存压缩相关配置在 defconfig 展开后依然生效
+for p in mosdns luci-app-mosdns geo2txt kmod-zram zram-swap earlyoom \
+         nftables-json ca-bundle; do
+  grep -q "^CONFIG_PACKAGE_${p}=y" .config || \
+    echo "::warning::${p} 未在最终 .config 中启用（依赖不满足或 diy-part1.sh 拉取失败）"
+done
+grep -q '^CONFIG_KERNEL_SWAP=y' .config || \
+  echo "::warning::CONFIG_KERNEL_SWAP 未启用，zram-swap 将无法创建交换分区"
+echo "mosdns + 内存压缩 + 守护进程依赖校验完成"

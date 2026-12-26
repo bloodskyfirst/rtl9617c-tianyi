@@ -10,6 +10,10 @@ env:
   SOURCE_REPO: https://github.com/crysister/rtl9617c-immortalwrt.git
   SOURCE_SLUG: immortalwrt
   UPSTREAM_REF: master
+  # 默认构建机型（push / 定时触发时生效；手动 Run workflow 可用 device 覆盖）
+  # 首次验证阶段只编 tyfza1-4ge；验证通过后把这里改成 all，
+  # 即恢复 4 款机型 matrix 并行、跟随上游定时更新自动全量编译。
+  DEFAULT_DEVICE: tyfza1-4ge
   TZ: Asia/Shanghai
   IGNORE_CACHE: ${{ inputs.ignore_cache || 'false' }}
   UPLOAD_RELEASE: ${{ inputs.upload_release || 'true' }}
@@ -19,9 +23,9 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: "机型（all=全部4款）"
+        description: "机型（all=全部4款；默认跟随 DEFAULT_DEVICE）"
         required: true
-        default: all
+        default: tyfza1-4ge
         type: choice
         options:
           - all
@@ -72,9 +76,11 @@ jobs:
       - name: Resolve matrix
         id: set
         env:
-          SELECTED: ${{ inputs.device || 'all' }}
+          SELECTED_INPUT: ${{ inputs.device }}
         run: |
           set -euo pipefail
+          SELECTED="${SELECTED_INPUT:-${DEFAULT_DEVICE}}"
+          echo "目标机型: ${SELECTED}（DEFAULT_DEVICE=${DEFAULT_DEVICE}）"
           ALL='[
             {"key":"tyfza1-2p5g","profile":"tianyi_tyfza1_2p5g","name":"天邑 TYFZA1 2.5G"},
             {"key":"tyfza1-4ge","profile":"tianyi_tyfza1_4ge","name":"天邑 TYFZA1 4GE"},

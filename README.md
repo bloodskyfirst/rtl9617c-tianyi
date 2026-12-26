@@ -17,6 +17,8 @@
 
 - **RTL9617C 专属**：PON/ONU 管理、PE 协处理器看板、智能硬件流控 v2（含 VPN 硬件加速、流量镜像、防火墙）、Wi-Fi 6 WFO、FTTR
 - **代理界面**：`luci-app-passwall` + `luci-app-openclash` 的 **LuCI 界面已内置**
+- **DNS 分流**：`mosdns` + `luci-app-mosdns`（sbwml v5，自定义 YAML 可用），默认不启用，刷机后在 LuCI 配置
+- **内存优化**：`zram-swap`（压缩内存作 swap，默认取物理内存 1/4、上限 256MB、lzo 算法）+ `earlyoom`（OOM 前主动保护网络核心进程）
 
 > **注意**：为控制体积，PassWall / OpenClash 的**代理核心（xray、sing-box、clash 等）均未编译进固件**。刷机后需在插件里自行下载/上传核心，否则无法科学上网。这样做固件体积能小 20–40 MB。
 
@@ -24,14 +26,20 @@
 
 1. 打开本仓库 **Actions** → 左侧选 **Build RTL9617C 天邑固件**。
 2. 点 **Run workflow**：
-   - `device`：选 `all` 一次编全部 4 款，或单独选一个机型；
+   - `device`：选 `all` 一次编全部 4 款，或单独选一个机型（默认 `tyfza1-4ge`，见下方切换说明）；
    - `ignore_cache`：默认 `false`（用缓存加速），想强制全量重编选 `true`；
    - `upload_release`：默认 `true`，产物发到 Release。
 3. 跑完后到 **Releases** 下载对应机型的固件，或在本次 Actions 页面底部下载 Artifacts。
 
 **Release 版本规则**：每次编译生成一条**独立 Release**（tag 带时间戳，如 `rtl9617c-tianyi-tyfza1-2p5g-20261207-1745`）。最新那条标记为**正式版**（醒目、带 Latest 标记），之前的历史版本自动转为**预发布**保留（灰色标记，仍可下载用于回退）。认准没有 "Pre-release" 标签的那条就是最新固件。
 
-另外：每周日 18:00（UTC+8）自动全量编一次；修改 `configs/`、`scripts/` 或 workflow 也会触发。
+### 默认构建机型（两阶段切换）
+
+- `.github/workflows/build.yml` 顶部的 `env.DEFAULT_DEVICE` 决定 **push / 定时触发**时编哪些机型；手动 Run workflow 的 `device` 输入可临时覆盖它。
+- **首次验证阶段**：`DEFAULT_DEVICE: tyfza1-4ge`，只编标准版 4GE，用来验证 mosdns / zram / 守护进程依赖无误。
+- **验证通过后恢复 4 机型并行**：把 `DEFAULT_DEVICE` 改成 `all`（顺带把 `workflow_dispatch.inputs.device.default` 也改成 `all`，让页面默认值一致），提交到 `main` 即可。此后无需再改：每周定时任务会拉取上游 `master` 最新提交并 4 款机型 matrix 同时编译；修改 `configs/`、`scripts/` 推送到 `main` 同样会 4 款全编。
+
+另外：每周一 02:00（UTC+8，即 cron `0 18 * * 0` UTC）自动按 `DEFAULT_DEVICE` 编一次；修改 `configs/`、`scripts/` 或 workflow 也会触发。
 
 ## 缓存机制（为什么这样更快）
 
